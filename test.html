@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BitByte — Multilingual Order Announcer Test</title>
+  <style>
+    :root {
+      --foreground: #111827;
+      --card: #ffffff;
+      --muted: #6b7280;
+      --border: #e5e7eb;
+      --primary: #15803d;
+      --primary-foreground: #ffffff;
+      --radius: 8px;
+    }
+
+    body {
+      margin: 0;
+      padding-block: 32px;
+      padding-inline: 20px;
+      background: #f8fafc;
+      color: var(--foreground);
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      font-size: 15px;
+      line-height: 1.45;
+    }
+
+    main {
+      max-inline-size: 980px;
+      margin-inline: auto;
+      display: grid;
+      gap: 16px;
+    }
+
+    .test-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding-block: 12px;
+      padding-inline: 16px;
+    }
+
+    .test-bar h1 {
+      margin: 0;
+      font-size: 1rem;
+      font-weight: 600;
+    }
+
+    .test-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .test-btn {
+      font: inherit;
+      font-size: 0.875rem;
+      font-weight: 500;
+      min-block-size: 36px;
+      padding-block: 6px;
+      padding-inline: 12px;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--foreground);
+      cursor: pointer;
+    }
+
+    .test-btn:hover:not(:disabled) {
+      background: #f3f4f6;
+    }
+
+    .test-btn:focus-visible {
+      outline: 2px solid var(--primary);
+      outline-offset: 2px;
+    }
+
+    .test-log {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding-block: 10px;
+      padding-inline: 14px;
+      font-size: 0.8125rem;
+      color: var(--muted);
+      min-block-size: 40px;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="test-bar">
+      <h1>BitByte Socket.io Simulator</h1>
+      <div class="test-actions">
+        <button type="button" class="test-btn" id="btn-new-order">New order</button>
+        <button type="button" class="test-btn" id="btn-3-orders">3 orders at once</button>
+        <button type="button" class="test-btn" id="btn-50-orders">50 orders at once</button>
+        <button type="button" class="test-btn" id="btn-mark-last">Mark last order served</button>
+      </div>
+    </div>
+
+    <div id="announcer-mount"></div>
+
+    <div class="test-log" id="test-log" role="status" aria-live="polite">
+      Ready. Click a simulation button above or add an order manually.
+    </div>
+  </main>
+
+  <script src="./announcer.js"></script>
+  <script src="./bitbyte-announcer.js"></script>
+  <script>
+    (function () {
+      'use strict';
+
+      // Fake Socket.io client exposing .on(), .off(), and .fire()
+      function createFakeSocket() {
+        var handlers = Object.create(null);
+        return {
+          on: function (event, fn) {
+            if (!handlers[event]) handlers[event] = [];
+            handlers[event].push(fn);
+          },
+          off: function (event, fn) {
+            var list = handlers[event];
+            if (!list) return;
+            var idx = list.indexOf(fn);
+            if (idx !== -1) list.splice(idx, 1);
+          },
+          fire: function (event, payload) {
+            var list = handlers[event] || [];
+            for (var i = 0; i < list.length; i++) {
+              list[i](payload);
+            }
+          },
+        };
+      }
+
+      var fakeSocket = createFakeSocket();
+      var widget = BitByteAnnouncer.init({
+        socket: fakeSocket,
+        restaurantId: 'demo-rest-1',
+        mount: '#announcer-mount',
+        events: {
+          new: ['NEW_KOT_EVENT'],
+          served: ['SERVED_EVENT', 'CANCELLED_EVENT'],
+        },
+        repeatMs: 60000,
+        lang: 'en',
+        manualAdd: true,
+      });
+
+      var orderSeq = 1;
+      var emittedIds = [];
+      var logEl = document.getElementById('test-log');
+
+      var SAMPLE_MENUS = [
+        [
+          { itemName: 'Paneer Butter Masala', quantity: 1 },
+          { itemName: 'Butter Naan', quantity: 2 },
+        ],
+        [
+          { itemName: 'Masala Dosa', quantity: 2 },
+          { itemName: 'Filter Coffee', quantity: 2 },
+        ],
+        [
+          { itemName: 'Chicken Biryani', quantity: 1 },
+          { itemName: 'Raita', quantity: 1 },
+        ],
+        [
+          {
+            itemName: 'Special Veg Thali',
+            quantity: 1,
+            names: {
+              hi: 'स्पेशल वेज थाली',
+              mr: 'स्पेशल व्हेज थाळी',
+              kn: 'ಸ್ಪೆಷಲ್ ವೆಜ್ ಥಾಲಿ',
+              ta: 'ஸ்பெஷல் வெஜ் தாலி',
+            },
+          },
+          { itemName: 'Sweet Lassi', quantity: 1 },
+        ],
+      ];
+
+      function makeFakeKotPayload() {
+        var idx = orderSeq++;
+        var id = 'KOT-' + Date.now() + '-' + idx;
+        var tableNum = ((idx - 1) % 10) + 1;
+        var items = SAMPLE_MENUS[(idx - 1) % SAMPLE_MENUS.length];
+        emittedIds.push(id);
+        return {
+          kotId: id,
+          tableNumber: tableNum,
+          orderItems: items,
+          createdAt: new Date().toISOString(),
+        };
+      }
+
+      function setLog(msg) {
+        logEl.textContent = msg;
+      }
+
+      widget.announcer.on('speaking', function (info) {
+        setLog('Speaking [' + info.lang + ']: ' + info.utteranceText);
+      });
+      widget.announcer.on('served', function (info) {
+        setLog('Marked served: ' + info.id);
+      });
+      widget.announcer.on('failed', function (info) {
+        setLog('Speech retry/failure (' + info.error + '), retry #' + info.retryCount);
+      });
+
+      document.getElementById('btn-new-order').addEventListener('click', function () {
+        var kot = makeFakeKotPayload();
+        fakeSocket.fire('NEW_KOT_EVENT', kot);
+        setLog('Socket fired NEW_KOT_EVENT for ' + kot.kotId + ' (Table ' + kot.tableNumber + ')');
+      });
+
+      document.getElementById('btn-3-orders').addEventListener('click', function () {
+        for (var i = 0; i < 3; i++) {
+          fakeSocket.fire('NEW_KOT_EVENT', makeFakeKotPayload());
+        }
+        setLog('Socket fired 3 NEW_KOT_EVENT orders simultaneously.');
+      });
+
+      document.getElementById('btn-50-orders').addEventListener('click', function () {
+        for (var i = 0; i < 50; i++) {
+          fakeSocket.fire('NEW_KOT_EVENT', makeFakeKotPayload());
+        }
+        setLog('Socket fired 50 NEW_KOT_EVENT orders simultaneously (burst merge active).');
+      });
+
+      document.getElementById('btn-mark-last').addEventListener('click', function () {
+        var active = widget.announcer.list();
+        var targetId = active.length > 0
+          ? active[active.length - 1].id
+          : emittedIds.pop();
+        if (!targetId) {
+          setLog('No active order to mark served.');
+          return;
+        }
+        fakeSocket.fire('SERVED_EVENT', { kotId: targetId });
+      });
+
+      // Expose for interactive debugging in DevTools if needed
+      window.__BitByteDemo = { fakeSocket: fakeSocket, widget: widget };
+    })();
+  </script>
+</body>
+</html>
